@@ -1,0 +1,218 @@
+name: 🥋 Karate API Tests
+
+on:
+  # ── Ejecución automática ──────────────────────────────────────
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+      - 'release/**'
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  # ── Ejecución manual desde GitHub UI ─────────────────────────
+  workflow_dispatch:
+    inputs:
+      module:
+        description: 'Módulo a ejecutar'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - pet
+          - store
+          - user
+          - product
+      tags:
+        description: 'Tags de Karate (ej: @smoke, @positivo, @CP01)'
+        required: false
+        default: ''
+      environment:
+        description: 'Entorno de ejecución'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+  # ── Ejecución programada (todos los días 6am UTC) ────────────
+  schedule:
+    - cron: '0 6 * * *'
+
+# ── Permisos necesarios para publicar reportes ────────────────
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+# ── Cancelar ejecuciones anteriores del mismo branch ─────────
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ════════════════════════════════════════════════════════════════
+  # JOB 1: SMOKE TESTS — Ejecución rápida en cada push
+  # ════════════════════════════════════════════════════════════════
+  smoke-tests:
+    name: 🔥 Smoke Tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+
+    steps:
+      - name: 📥 Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: ☕ Configurar Java 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 🧪 Ejecutar Smoke Tests (@smoke)
+        run: |
+          mvn test \
+            -Dtest=ConfigTest#testParallelAll \
+            -Dkarate.options="--tags @smoke" \
+            -Dkarate.env=${{ github.event.inputs.environment || 'dev' }} \
+            -Dfile.encoding=UTF-8 \
+            --no-transfer-progress
+
+      - name: 📊 Publicar reporte de resultados
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-karate-reports-${{ github.run_number }}
+          path: target/karate-reports/
+          retention-days: 7
+
+  # ════════════════════════════════════════════════════════════════
+  # JOB 2: FULL REGRESSION — Ejecución completa por módulos
+  # ════════════════════════════════════════════════════════════════
+  full-regression:
+    name: 🔄 Full Regression — ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+
+    strategy:
+      fail-fast: false       # Permite que todos los módulos corran aunque uno falle
+      matrix:
+        module:
+          - pet
+          - store
+          - user
+          - product
+
+    steps:
+      - name: 📥 Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: ☕ Configurar Java 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 🧪 Ejecutar módulo — ${{ matrix.module }}
+        run: |
+          # Determinar el runner según el módulo
+          case "${{ matrix.module }}" in
+            pet)     RUNNER="ConfigTest#testParallelPet" ;;
+            store)   RUNNER="ConfigTest#testParallelStore" ;;
+            user)    RUNNER="ConfigTest#testParallelUser" ;;
+            product) RUNNER="ConfigTest#testParallelProduct" ;;
+            *)       RUNNER="ConfigTest#testParallelAll" ;;
+          esac
+
+          mvn test \
+            -Dtest=$RUNNER \
+            -Dkarate.env=${{ github.event.inputs.environment || 'dev' }} \
+            -Dfile.encoding=UTF-8 \
+            --no-transfer-progress
+
+      - name: 📊 Publicar reportes de módulo — ${{ matrix.module }}
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: karate-reports-${{ matrix.module }}-${{ github.run_number }}
+          path: target/karate-reports/
+          retention-days: 15
+
+  # ════════════════════════════════════════════════════════════════
+  # JOB 3: EJECUCIÓN MANUAL — Por módulo y tag específico
+  # ════════════════════════════════════════════════════════════════
+  manual-execution:
+    name: 🎯 Ejecución Manual — ${{ github.event.inputs.module }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: 📥 Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: ☕ Configurar Java 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 🧪 Ejecutar pruebas — Módulo:${{ github.event.inputs.module }} Tags:${{ github.event.inputs.tags || 'todos' }}
+        run: |
+          # Determinar el runner según el módulo seleccionado
+          case "${{ github.event.inputs.module }}" in
+            pet)     RUNNER="ConfigTest#testParallelPet" ;;
+            store)   RUNNER="ConfigTest#testParallelStore" ;;
+            user)    RUNNER="ConfigTest#testParallelUser" ;;
+            product) RUNNER="ConfigTest#testParallelProduct" ;;
+            all)     RUNNER="ConfigTest#testParallelAll" ;;
+            *)       RUNNER="ConfigTest#testParallelAll" ;;
+          esac
+
+          # Agregar tags si fueron especificados
+          if [ -n "${{ github.event.inputs.tags }}" ]; then
+            KARATE_OPTS="--tags ${{ github.event.inputs.tags }}"
+          else
+            KARATE_OPTS=""
+          fi
+
+          mvn test \
+            -Dtest=$RUNNER \
+            -Dkarate.options="$KARATE_OPTS" \
+            -Dkarate.env=${{ github.event.inputs.environment }} \
+            -Dfile.encoding=UTF-8 \
+            --no-transfer-progress
+
+      - name: 📊 Publicar reporte — Manual
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: karate-reports-manual-${{ github.event.inputs.module }}-${{ github.run_number }}
+          path: target/karate-reports/
+          retention-days: 30
+
+      - name: 📋 Resumen de ejecución en el PR/Actions
+        if: always()
+        run: |
+          echo "## 🥋 Karate Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Campo       | Valor                              |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------------|-------------------------------------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Módulo      | ${{ github.event.inputs.module }}  |" >> $GITHUB_STEP_SUMMARY
+          echo "| Tags        | ${{ github.event.inputs.tags || 'todos' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Entorno     | ${{ github.event.inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Rama        | ${{ github.ref_name }}             |" >> $GITHUB_STEP_SUMMARY
+          echo "| Ejecutado por | ${{ github.actor }}              |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "📁 Ver reporte completo en los **Artifacts** de esta ejecución." >> $GITHUB_STEP_SUMMARY
+

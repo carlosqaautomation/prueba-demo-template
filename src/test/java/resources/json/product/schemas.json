@@ -1,0 +1,33 @@
+{
+  "schemaOrder": {
+    "id": "#number",
+    "petId": "#number",
+    "quantity": "#number",
+    "shipDate": "#string",
+    "status": "#string",
+    "complete": "#boolean"
+  },
+  "schemaOrderOptional": {
+    "id": "#number",
+    "petId": "#number",
+    "quantity": "#number",
+    "shipDate": "##string",
+    "status": "#string",
+    "complete": "#boolean"
+  },
+  "schemaPet": {
+    "id": "#number",
+    "name": "#string",
+    "status": "#string"
+  },
+  "schemaUser": {
+    "id": "#number",
+    "username": "#string",
+    "firstName": "#string",
+    "lastName": "#string",
+    "email": "#string",
+    "phone": "#string",
+    "password": "#string",
+    "userStatus": "#number"
+  }
+}

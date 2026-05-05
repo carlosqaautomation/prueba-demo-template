@@ -1,0 +1,19 @@
+{
+  "id": 100,
+  "category": {
+    "id": 1,
+    "name": "Dogs"
+  },
+  "name": "doggieUpdated",
+  "photoUrls": [
+    "https://example.com/photo-updated.jpg"
+  ],
+  "tags": [
+    {
+      "id": 1,
+      "name": "tagUpdated"
+    }
+  ],
+  "status": "sold"
+}
+
